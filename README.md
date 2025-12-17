@@ -6,22 +6,23 @@
 This repository provides a Python toolset to extract anatomical entities ("keywords") and their associated disease descriptions ("illnesses") from Chinese radiology reports. The approach combines a knowledge-graph-driven lookup (Excel-based knowledge graph) with rule- and pattern-based sentence processing to produce structured outputs suitable for downstream analytics and annotation workflows.
 
 ## Key Features
-- Text preprocessing: cleaning, synonym/abbreviation replacement, and range expansion (see `tools/medical_preprocessor.py`).
-- Anatomical entity extraction: high-performance matching using a locally modified FlashText implementation (`flashtext/keyword.py`) via `Extract_Entities.Extract_Keywords`.
-- Short-sentence segmentation: split long sentences into focused "virtual short sentences" to align entity anchors with local context.
-- Orientation & attribute extraction: infer left/right/bilateral and other attributes from local context (`tools/Get_Attributes.py`).
-- Illness description extraction: sentence-level grouping plus pattern-based extraction (`get_all_illness_descriptions`).
-- Post-processing: positivity/negation detection, ambiguity resolution and entity merging (`tools/disambiguation.py`, `tools/entity_merge.py`).
+-- Clinical text normalization: cascade cleaning including punctuation normalization, case/synonym/abbreviation expansion, and anatomical-range expansion (see `tools/medical_preprocessor.py`).
+-- High-throughput anatomical concept recognition: dictionary-driven exact and partial matching implemented with a customized FlashText KeywordProcessor for rapid identification of anatomical entities and synonyms (`flashtext/keyword.py`, invoked by `Extract_Entities.Extract_Keywords`).
+-- Context-aware sentence segmentation: decomposition of long narrative sentences into "virtual short sentences" to localize entity mentions and reduce cross-entity context contamination.
+-- Laterality and attribute inference: deterministic extraction of laterality (left/right/bilateral), orientation vectors and other localized attributes using rule- and regex-based heuristics (`tools/Get_Attributes.py`).
+-- Pathology description extraction: grouping of tokens by short-sentence context and extraction of imaging findings and qualifiers (e.g., size, density, extent) via pattern-based rules (`get_all_illness_descriptions`).
+-- Post-processing and normalization: negation/uncertainty detection, candidate disambiguation and hierarchical entity merging to produce consolidated findings suitable for analytics and annotation pipelines (`tools/disambiguation.py`, `tools/entity_merge.py`).
 
-## Design & Pipeline Overview
-The main pipeline is orchestrated by `Extract_Entities.text_extrac_process` or `Extract_Entities.report_extrac_process` and contains these main stages:
+## Design and Processing Pipeline
+The extraction workflow is implemented in `Extract_Entities.text_extrac_process` and `Extract_Entities.report_extrac_process`. The pipeline is designed for deterministic, reproducible information extraction from radiology narrative reports and follows these stages:
 
-1. Text preprocessing (sentence splitting, synonym replacement, medical-range expansion).
-2. Load knowledge graph and build FlashText keyword processors (`config/knowledgegraph.xlsx`).
-3. FlashText-based keyword matching to produce anchors with `partlist`, `axis`, and `start`/`end` positions.
-4. Re-split long sentences into virtual short sentences and re-align entity offsets.
-5. Extract orientation and group by short sentence to extract illness descriptions.
-6. Post-processing (positivity detection, ambiguity resolution, entity merging) and output JSONL results.
+1. Clinical text normalization: sentence tokenization, punctuation normalization, synonym and abbreviation expansion, and medical-range expansion (e.g., vertebral/rib span expansion).
+2. Knowledge base ingestion: load hierarchical anatomical lexicons from `config/knowledgegraph.xlsx` and initialize high-performance keyword processors.
+3. Lexical matching: perform dictionary-driven matching to identify candidate anatomical mentions and record anchor metadata (hierarchical `partlist`, axis/co-ordinate hints, character `start`/`end` offsets).
+4. Context localization: re-segment long narrative sentences into short-context windows ("virtual short sentences") and realign entity offsets to local contexts.
+5. Attribute extraction: infer laterality, orientation, measurement values, and other local attributes within each short-context window and assemble candidate pathology descriptions.
+6. Candidate consolidation: apply negation/uncertainty detection, ambiguity resolution, and hierarchical merging to produce final structured observations.
+7. Serialization: write the final observations to JSONL for downstream analysis, annotation, or import into labeling tools.
 
 ## Prerequisites
 - Python 3.8+ is recommended. Use a virtual environment (venv or conda).
@@ -57,22 +58,24 @@ python report_process.py --input result/reports.jsonl --output result/extracted.
 
 `report_process.py` supports parallel processing, sampling and other options — run `python report_process.py -h` for details.
 
-## Files & Modules (summary)
-- `Extract_Entities.py`: main extraction pipeline (processor construction, keyword extraction, short-sentence re-splitting, illness extraction).
-- `report_process.py`: script entrypoint for batch processing with progress reporting and optional parallelism.
-- `Entities_to_Doccano.py`: convert extraction output to Doccano annotation format.
-- `tools/` directory contains helper modules:
-  - `medical_preprocessor.py`: preprocessing, replacement rules loader (`ReplacementRules`), and `MedicalPreprocessor` class.
-  - `medical_expander.py`: expands compressed medical ranges (e.g., spine/rib ranges).
-  - `text_utils.py`: shared text utilities (cleaning, punctuation normalization, measurement detection, regex helpers).
-  - `short_sentence_match.py`: matches short virtual sentences back to original long sentences and returns position and similarity.
-  - `Knowlege_split.py`: split `knowledgegraph.xlsx` into text slices by top-level anatomical parts for easier inspection.
-  - `Konwnlege_complete.py`: helper script that integrates with a (local) LLM to enrich knowledge graph nodes and repair JSON outputs.
-  - `Get_Attributes.py`: orientation extraction and illness description extraction (`extract_orientation`, `get_all_illness_descriptions`).
-  - `disambiguation.py`: ambiguity resolver (`AmbiguityResolver`) to disambiguate multi-candidate matches.
-  - `entity_merge.py`: entity merger (`EntityMerger`) to deduplicate and merge parent/child nodes.
-- `flashtext/keyword.py`: modified FlashText KeywordProcessor implementation used for fast dictionary matching.
-- `config/` directory: contains configuration files and dictionaries (see next section).
+## Files and Modules (concise reference)
+- `Extract_Entities.py`: core extraction engine — constructs processors, performs lexical matching, short-context segmentation, attribute extraction and observation assembly.
+- `report_process.py`: batch processing CLI — merges input data sources, orchestrates parallel processing, and writes JSONL outputs with progress reporting.
+- `Entities_to_Doccano.py`: exporter to Doccano-compatible annotation format (useful for downstream labeling workflows).
+
+Tools and utility modules (under `tools/`):
+- `medical_preprocessor.py`: clinical text normalization utilities and `ReplacementRules` loader for deterministic synonym/regex replacements.
+- `medical_expander.py`: expansion of compressed anatomical ranges (e.g., vertebral levels, rib ranges) into explicit discrete labels.
+- `text_utils.py`: shared utilities for cleaning, punctuation normalization, measurement detection and regex helpers.
+- `short_sentence_match.py`: mapping and scoring of virtual short sentences to original sentence offsets (used for re-alignment of anchors).
+- `Knowlege_split.py`: utilities to slice and inspect the hierarchical knowledge graph by top-level anatomical partitions.
+- `Konwnlege_complete.py`: optional augmentation utilities that can call a (local) language model to suggest knowledge-graph completions or repair malformed outputs.
+- `Get_Attributes.py`: deterministic attribute and laterality extraction, and functions to construct pathology descriptions from local context (`extract_orientation`, `get_all_illness_descriptions`).
+- `disambiguation.py`: candidate disambiguation heuristics (`AmbiguityResolver`) to resolve overlapping or nested matches.
+- `entity_merge.py`: hierarchical merger (`EntityMerger`) to collapse duplicate or parent/child entities into consolidated observations.
+
+- `flashtext/keyword.py`: customized FlashText KeywordProcessor optimized for bulk dictionary matching.
+- `config/`: configuration and lexicon storage (see next section for details).
 
 ## Configuration Files (config/)
 The `config/` directory includes:
@@ -88,23 +91,38 @@ The `config/` directory includes:
 - Edit `config/config.ini` to tune `deny_words`, `tipwords`, `stop_pattern` and other patterns to change extraction sensitivity quickly.
 - Add or update synonyms/coordinates in `config/knowledgegraph.xlsx` to directly expand coverage without code changes.
 
-## Example
-Input:
+## Example (example clinical finding)
+Input (Chinese report sentence):
 
 ```text
 左肺上叶见结节，伴轻度磨玻璃影。
 ```
 
-Output (example):
+Structured output (illustrative):
 
 ```json
 {
-  "keyword": "左肺",
-  "position": "肺/左肺",
-  "orientation": "左",
-  "illness": "结节, 伴轻度磨玻璃影"
+  "concept_id": "lung_upper_lobe",                    
+  "anatomic_label": "lung_upper_lobe",
+  "anatomic_hierarchy": [["thorax", "lung", "lung_upper_lobe"]],
+  "laterality": "left",
+  "finding_text": "pulmonary nodule with mild ground-glass opacity",
+  "clinical_significance": "3=primary lesion;2=secondary involvement;1=incidental/age-related;0=normal",
+  "source_short_sentence": "左肺上叶见结节，伴轻度磨玻璃影。",
+  "measurement_mm": 4.0,
+  "percent_change": 0.0,
+  "volume_cm3": 0.0
 }
 ```
+Notes on field semantics:
+- `concept_id`: canonical identifier for the matched anatomical concept (derived from the knowledge graph).
+- `anatomic_label`: normalized anatomical label used for downstream grouping and analytics.
+- `anatomic_hierarchy`: hierarchical path from top-level partition (e.g., `thorax`) down to the matched substructure.
+- `laterality`: lateral orientation inferred from context (`left`/`right`/`bilateral`/`unspecified`).
+- `finding_text`: concise English rendering of the imaging observation and associated qualifiers.
+- `clinical_significance`: coarse-coded priority/etiology annotation used internally to flag likely primary lesions vs incidental findings.
+- `source_short_sentence`: original short-context sentence from the report used to derive the finding (preserves original language).
+- `measurement_mm`, `volume_cm3`, `percent_change`: numeric quantitative fields extracted when measurement expressions are present; units are millimeters and cubic centimeters respectively.
 
 ## Dependencies
 See `requirements.txt` for the project dependencies. Primary dependencies include: pandas, numpy, tqdm, pydantic, requests, python-dotenv, jsonrepair, etc.
@@ -120,20 +138,19 @@ See the `LICENSE` file for license terms.
 ---
 For implementation details, see `docs/entity_extraction.md` in this repository.
 
-## Excel input format required by `report_process.py` (required columns)
+## Required spreadsheet input schema for `report_process.py`
+`report_process.py` ingests `.xlsx` files from the `radiology_data` directory and performs a merge to create a unified processing corpus. The script currently expects Chinese column headers as listed below. Column values should be UTF-8 encoded strings where applicable.
 
-`report_process.py` reads `.xlsx` files from the `radiology_data` directory and merges them into a single dataset. Each Excel file must contain the following columns (Chinese column names expected by the script):
+Mandatory columns (Chinese headers expected by the current implementation):
+- `描述` (Report Text): full narrative or body of the radiology report used as the primary source for entity and finding extraction. Prefer the complete untruncated description field.
+- `结论` (Impression / Conclusion): the structured conclusion or clinical impression text. The pipeline uses this field for record-level deduplication and for rapid sampling; ensure it contains the essential discriminators for distinct studies.
+- `部位` (Exam Site / Anatomic Region): free-text anatomical site of the examination (e.g., "胸部", "右肺"). This is used for coarse filtering and stratified processing.
+- `性别` (Sex / Biological Sex): patient sex (e.g., "男"/"女" or "M"/"F"). Optional but recommended for downstream demographic stratification.
+- `影像号` (Study ID / Accession): unique identifier for the imaging study or image instance; used for traceability in the output JSONL.
+- `设备` (Modality): imaging modality (e.g., "CT", "MR", "DR", "MG", "DX"). The ingest logic will normalize certain synonyms (for example, "DX" → "DR").
 
-- `描述` (Description): the main report text used for entity and illness extraction (string).
-- `结论` (Conclusion): the report conclusion text (string). The script also uses this column for deduplication.
-- `部位` (Study part): anatomical site of the exam (string), e.g. 'chest', 'right lung'.
-- `性别` (Sex): patient sex (string). Optional but recommended (e.g. 'M'/'F' or '男'/'女').
-- `影像号` (Image/Study ID): unique identifier for the study or image (used for traceability in outputs).
-- `设备` (Modality/Device): imaging modality (e.g. 'CT', 'MR', 'DR', 'MG' or 'DX'). The script will normalize 'DX' to 'DR'.
+Recommended optional columns (preserved if present):
+- `unique_id`: externally-assigned unique identifier for the report. If omitted the script will synthesize a `unique_id`.
+- `applyTable`: ordering/application metadata (if present it will be carried through to output; otherwise an empty string is used).
 
-Optional columns (if present, they will be preserved in output):
-
-- `unique_id`: external unique id for the report; if not present the script will auto-generate `unique_id`.
-- `applyTable`: application/order text (if available). The script currently uses an empty string for this field when not provided.
-
-Note: After merging, the script calls `drop_duplicates("结论")` on the combined dataframe. Make sure `结论` contains the necessary distinguishing information to avoid accidental removal of distinct reports.
+Important processing note: during ingestion the code applies `drop_duplicates("结论")` to the merged dataframe to remove exact-duplicate impressions. To avoid unintended record loss, ensure that `结论` contains sufficient distinguishing text for distinct examinations (or preprocess to add a study-level identifier in `unique_id`).

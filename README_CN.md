@@ -86,13 +86,19 @@ python report_process.py --input result/reports.jsonl --output result/extracted.
 - 向 `config/knowledgegraph.xlsx` 添加或修改同义词和坐标信息可直接生效，无需改动代码。
 ## 例子
 ```
-左肺上叶见结节，伴轻度磨玻璃影。
+左肺上叶见4*3mm结节，伴轻度磨玻璃影。
 ```json
 {
-  "keyword": "左肺",
-  "position": "肺/左肺",
+  "keyword": "肺上叶",
+  "position": "肺上叶",
+  "partlist":[["胸部","肺","肺上叶"]], #如果position存在歧义，可能包含多个不同的列表，例如“胫骨”可能同时属于膝关节和踝关节
   "orientation": "左",
-  "illness": "结节, 伴轻度磨玻璃影"
+  "illness": "见结节, 伴轻度磨玻璃影",
+  "positive": "3=主要病变,2=次要病变（被主要病变累及、侵犯、积压等）,1=老年性改变或先天变异,0=正常" ,
+  "original_short_sentence":"左肺上叶见结节，伴轻度磨玻璃影",
+  "measure": 4.0, #句子中最大的测量值，单位为mm
+  "percent": 0.0, #句子中最大的百分比
+  "volume": 0.0 #句子中的体积，单位为ml
 }
 ```
 
