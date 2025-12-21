@@ -453,7 +453,7 @@ def match_short_sentence_batch(items: List[Dict]) -> List[Dict]:
     return items
 
 @lru_cache(maxsize=2560)
-def Extract_Keywords(text:str,version:str='报告',modality:str='MR'):
+def Extract_Keywords(text:str,version:str='报告',modality:str='CT'):
     """Extract keywords from text using the unified processor."""
     if not text or pd.isna(text):
         return []

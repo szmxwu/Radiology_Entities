@@ -30,7 +30,7 @@ def init_worker(progress, lock):
     PROGRESS_LOCK = lock
 def merge_excel_files(corpus_dir='radiology_data'):
     # 获取所有Excel文件路径
-    excel_files = glob.glob(os.path.join(corpus_dir, "*.xlsx"))
+    excel_files = glob.glob(os.path.join(corpus_dir, "all_data_match*.xlsx"))
     
     # 读取并合并所有Excel文件
     dataframes = []
@@ -38,6 +38,7 @@ def merge_excel_files(corpus_dir='radiology_data'):
         try:
             df = pd.read_excel(file)
             dataframes.append(df)
+            print(f"Read file {file} with {len(df)} records")
         except Exception as e:
             print(f"Error reading file {file}: {e}")
     
@@ -46,7 +47,7 @@ def merge_excel_files(corpus_dir='radiology_data'):
         raise ValueError("未找到任何有效的Excel文件")
     
     combined_df = pd.concat(dataframes, ignore_index=True)
-    combined_df = combined_df.drop_duplicates("结论").reset_index(drop=True)
+    # combined_df = combined_df.drop_duplicates("结论").reset_index(drop=True)
     # combined_df=combined_df[:1000]
     print(f"Finished merging {len(excel_files)} files; total {len(combined_df)} reports")
     return combined_df
@@ -135,8 +136,9 @@ def process_chunks(report_chunks):
                     item['text_index'] = idx
                     item['影像号'] = row['影像号']
                     item['modality'] = modality
-                    wanted = ['unique_id', 'text_index', '影像号', 'modality', 'partlist', 'Field', 'original_short_sentence', 'positive', 'measure', 'percent', 'volume']
-                    single_result.append({k: item[k] for k in wanted})
+                    # 使用 item.get 避免 KeyError，并增加 orientation 字段
+                    wanted = ['unique_id', 'text_index', '影像号', 'modality', 'partlist', 'Field', 'original_short_sentence', 'positive', 'measure', 'percent', 'volume', 'orientation']
+                    single_result.append({k: item.get(k) for k in wanted})
                 if single_result:
                     for item in single_result:
                         fout.write(json.dumps(item, ensure_ascii=False) + "\n")
@@ -229,27 +231,123 @@ def process_corpus_excel_files(combined_df, num_processes=6, output_path: Option
 
         monitor_thread.join()
 
-    # 将 worker 产生的临时文件（每行是一个 JSON 对象）流式合并到输出文件，避免占用大量内存
-    if output_path:
+    # 将 worker 产生的临时文件（每行是一个 JSON 对象）流式写入 SQLite 数据库，避免占用大量内存
+    # output_path 若以 .db 结尾，则作为 sqlite 文件路径使用
+    if output_path and output_path.endswith('.db'):
+        import sqlite3
+
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        written = 0
-        with open(output_path, 'w', encoding='utf-8') as out:
+        conn = sqlite3.connect(output_path, timeout=30)
+        try:
+            cur = conn.cursor()
+            # 提高写入性能
+            cur.execute('PRAGMA journal_mode = WAL;')
+            cur.execute('PRAGMA synchronous = NORMAL;')
+            cur.execute('PRAGMA temp_store = MEMORY;')
+
+            # 创建表（如果不存在）
+            cur.execute('''
+            CREATE TABLE IF NOT EXISTS reports (
+                unique_id INTEGER,
+                text_index INTEGER,
+                影像号 TEXT,
+                modality TEXT,
+                partlist TEXT,
+                report_field TEXT,
+                original_short_sentence TEXT,
+                positive INTEGER,
+                measure TEXT,
+                percent REAL,
+                volume REAL
+            )
+            ''')
+            # 索引
+            cur.execute('CREATE INDEX IF NOT EXISTS idx_unique ON reports(unique_id)')
+            conn.commit()
+
+            written = 0
+            batch = []
+            batch_size = 2000  # 每批提交大小，视情况调整以控制内存
+
+            def partlist_to_str(pl):
+                # pl 可能是列表或已经是字符串
+                try:
+                    if isinstance(pl, str):
+                        # 尝试解析为 JSON
+                        import ast
+                        try:
+                            parsed = ast.literal_eval(pl)
+                        except Exception:
+                            return pl
+                        pl = parsed
+                    if not pl:
+                        return ''
+                    parts = []
+                    for item in pl:
+                        if isinstance(item, (list, tuple)):
+                            parts.append('/'.join([str(x) for x in item if x is not None and x != '']))
+                        else:
+                            parts.append(str(item))
+                    return ','.join(parts)
+                except Exception:
+                    return str(pl)
+            sum_record=0
             for p in temp_paths:
                 if not p:
                     continue
                 try:
                     with open(p, 'r', encoding='utf-8') as fin:
+                        sum_record+=len(fin.readlines())
+                        fin.seek(0)
                         for line in fin:
-                            out.write(line)
-                            written += 1
+                            try:
+                                obj = json.loads(line)
+                            except Exception:
+                                print(f"Error parsing line in temp file {p}")
+                                continue
+                            partlist = partlist_to_str(obj.get('partlist', ''))
+                            # 将 Field 映射到 report_field 避免与 SQL 关键字冲突
+                            row = (
+                                obj.get('unique_id'),
+                                obj.get('text_index'),
+                                obj.get('影像号'),
+                                obj.get('modality'),
+                                partlist,
+                                obj.get('Field'),
+                                obj.get('original_short_sentence'),
+                                int(obj.get('positive')) if obj.get('positive') is not None else None,
+                                obj.get('measure'),
+                                float(obj.get('percent')) if obj.get('percent') is not None else None,
+                                float(obj.get('volume')) if obj.get('volume') is not None else None,
+                            )
+                            batch.append(row)
+                            if len(batch) >= batch_size:
+                                cur.executemany('''INSERT INTO reports (unique_id, text_index, 影像号, modality, partlist, report_field, original_short_sentence, positive, measure, percent, volume)
+                                                                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''', batch)
+                                conn.commit()
+                                written += len(batch)
+                                batch.clear()
+                    
                 except Exception:
+                    print(f"Error processing temp file {p}")
                     continue
                 finally:
                     try:
                         os.remove(p)
                     except Exception:
                         pass
-        result = written
+    
+            # 提交剩余
+            if batch:
+                cur.executemany('''INSERT INTO reports (unique_id, text_index, 影像号, modality, partlist, report_field, original_short_sentence, positive, measure, percent, volume)
+                                   VALUES (?,?,?,?,?,?,?,?,?,?,?)''', batch)
+                conn.commit()
+                written += len(batch)
+                batch.clear()
+            print(f"Total records processed from temp files: {sum_record}")
+            result = written
+        finally:
+            conn.close()
     else:
         # 兼容旧行为：把所有内容读入内存（仅在用户明确不提供 output_path 时启用）
         merged = []
@@ -286,6 +384,6 @@ if __name__ == "__main__":
     print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "Start processing corpus Excel files...")
     all_data = merge_excel_files()
     print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "Start text extraction...")
-    out_path = "result/reports.jsonl"
+    out_path = "result/reports.db"
     process_corpus_excel_files(all_data, output_path=out_path)
     print("Results saved to:", out_path)
