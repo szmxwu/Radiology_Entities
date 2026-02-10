@@ -150,7 +150,7 @@ Mandatory columns (Chinese headers expected by the current implementation):
 - `设备` (Modality): imaging modality (e.g., "CT", "MR", "DR", "MG", "DX"). The ingest logic will normalize certain synonyms (for example, "DX" → "DR").
 
 Recommended optional columns (preserved if present):
-- `unique_id`: externally-assigned unique identifier for the report. If omitted the script will synthesize a `unique_id`.
+- `unique_id`: The primary key of the `reports` table in the database, automatically generated as an `INTEGER PRIMARY KEY AUTOINCREMENT`.
 - `applyTable`: ordering/application metadata (if present it will be carried through to output; otherwise an empty string is used).
 
-Important processing note: during ingestion the code applies `drop_duplicates("结论")` to the merged dataframe to remove exact-duplicate impressions. To avoid unintended record loss, ensure that `结论` contains sufficient distinguishing text for distinct examinations (or preprocess to add a study-level identifier in `unique_id`).
+Important processing note: during ingestion the code applies `drop_duplicates("结论")` to the merged dataframe to remove exact-duplicate impressions. To avoid unintended record loss, ensure that `结论` contains sufficient distinguishing text for distinct examinations.

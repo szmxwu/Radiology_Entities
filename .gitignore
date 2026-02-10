@@ -184,4 +184,11 @@ cython_debug/
 .cursorindexingignore
 all_data_match*
 radiology_classifier*
-*.db
+*.db*
+output/*
+*影像*
+*.txt
+*.md
+select*.py
+Medical_insurance.py
+modify_json.py

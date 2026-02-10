@@ -132,12 +132,10 @@ def process_chunks(report_chunks):
                 record = report_extrac_process(ReportTxt=report)
                 single_result = []
                 for idx, item in enumerate(record):
-                    item['unique_id'] = row['unique_id']
-                    item['text_index'] = idx
                     item['影像号'] = row['影像号']
                     item['modality'] = modality
-                    # 使用 item.get 避免 KeyError，并增加 orientation 字段
-                    wanted = ['unique_id', 'text_index', '影像号', 'modality', 'partlist', 'Field', 'original_short_sentence', 'positive', 'measure', 'percent', 'volume', 'orientation']
+                    # 包含 text_index 字段，移除由 record 读取的 unique_id
+                    wanted = ['影像号', 'modality', 'partlist', 'Field', 'original_short_sentence', 'positive', 'measure', 'percent', 'volume', 'orientation', 'text_index']
                     single_result.append({k: item.get(k) for k in wanted})
                 if single_result:
                     for item in single_result:
@@ -187,7 +185,7 @@ def process_corpus_excel_files(combined_df, num_processes=6, output_path: Option
 
     # 监控线程：在主进程中运行，用于将共享计数器映射到 tqdm
     def monitor_progress(progress, total):
-        pbar = tqdm(total=total, desc='总进度', position=0)
+        pbar = tqdm(total=total, desc='Analysis Progress', position=0)
         last = 0
         try:
             while True:
@@ -248,21 +246,22 @@ def process_corpus_excel_files(combined_df, num_processes=6, output_path: Option
             # 创建表（如果不存在）
             cur.execute('''
             CREATE TABLE IF NOT EXISTS reports (
-                unique_id INTEGER,
-                text_index INTEGER,
+                unique_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 影像号 TEXT,
                 modality TEXT,
                 partlist TEXT,
+                orientation TEXT,
                 report_field TEXT,
                 original_short_sentence TEXT,
                 positive INTEGER,
-                measure TEXT,
+                measure REAL,
                 percent REAL,
-                volume REAL
+                volume REAL,
+                text_index INTEGER
             )
             ''')
             # 索引
-            cur.execute('CREATE INDEX IF NOT EXISTS idx_unique ON reports(unique_id)')
+            cur.execute('CREATE INDEX IF NOT EXISTS idx_unique ON reports(影像号)')
             conn.commit()
 
             written = 0
@@ -291,45 +290,51 @@ def process_corpus_excel_files(combined_df, num_processes=6, output_path: Option
                     return ','.join(parts)
                 except Exception:
                     return str(pl)
+            
             sum_record=0
-            for p in temp_paths:
+            for p in tqdm(temp_paths,desc="Writing to database"):
                 if not p:
                     continue
                 try:
                     with open(p, 'r', encoding='utf-8') as fin:
-                        sum_record+=len(fin.readlines())
-                        fin.seek(0)
-                        for line in fin:
+                        content = fin.readlines()
+                        sum_record += len(content)
+                        for line in content:
                             try:
                                 obj = json.loads(line)
                             except Exception:
                                 print(f"Error parsing line in temp file {p}")
                                 continue
+                            
                             partlist = partlist_to_str(obj.get('partlist', ''))
                             # 将 Field 映射到 report_field 避免与 SQL 关键字冲突
+                            # unique_id 由数据库自增长，无需手动插入
                             row = (
-                                obj.get('unique_id'),
-                                obj.get('text_index'),
                                 obj.get('影像号'),
                                 obj.get('modality'),
                                 partlist,
+                                obj.get('orientation'),
                                 obj.get('Field'),
                                 obj.get('original_short_sentence'),
                                 int(obj.get('positive')) if obj.get('positive') is not None else None,
                                 obj.get('measure'),
                                 float(obj.get('percent')) if obj.get('percent') is not None else None,
                                 float(obj.get('volume')) if obj.get('volume') is not None else None,
+                                obj.get('text_index'),
                             )
                             batch.append(row)
                             if len(batch) >= batch_size:
-                                cur.executemany('''INSERT INTO reports (unique_id, text_index, 影像号, modality, partlist, report_field, original_short_sentence, positive, measure, percent, volume)
+                                cur.executemany('''INSERT INTO reports (影像号, modality, partlist, orientation, report_field, original_short_sentence, positive, measure, percent, volume, text_index)
                                                                    VALUES (?,?,?,?,?,?,?,?,?,?,?)''', batch)
                                 conn.commit()
                                 written += len(batch)
                                 batch.clear()
                     
-                except Exception:
-                    print(f"Error processing temp file {p}")
+                except ValueError as ve:
+                    # 重新抛出以由外部捕捉并中断
+                    raise ve
+                except Exception as e:
+                    print(f"Error processing temp file {p}: {e}")
                     continue
                 finally:
                     try:
@@ -339,7 +344,7 @@ def process_corpus_excel_files(combined_df, num_processes=6, output_path: Option
     
             # 提交剩余
             if batch:
-                cur.executemany('''INSERT INTO reports (unique_id, text_index, 影像号, modality, partlist, report_field, original_short_sentence, positive, measure, percent, volume)
+                cur.executemany('''INSERT INTO reports (影像号, modality, partlist, orientation, report_field, original_short_sentence, positive, measure, percent, volume, text_index)
                                    VALUES (?,?,?,?,?,?,?,?,?,?,?)''', batch)
                 conn.commit()
                 written += len(batch)

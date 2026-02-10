@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Radiology AI Search</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand__title">Radiology AI Search</div>
+        <div class="brand__sub">Retrieve → Rerank</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel__title">说明</div>
+        <div class="small">
+          系统会从你的检索语句中自动抽取 <b>部位</b> 与 <b>方位</b>，无需手动选择过滤条件。
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel__title">模式（单选）</div>
+        <label class="radio">
+          <input type="radio" name="mode" value="rerank" checked />
+          <span>Rerank（精排，小结果集）</span>
+        </label>
+        <label class="radio">
+          <input type="radio" name="mode" value="export" />
+          <span>阈值筛选 + 全量导出（禁用 Rerank）</span>
+        </label>
+        <div class="small">选择“阈值+导出”后会遍历全部命中并生成 zip（耗时由命中量决定）。</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel__title">阈值与分批</div>
+        <label class="field">
+          <span>Similarity threshold</span>
+          <input id="threshold" type="number" min="0" max="1" step="0.01" value="0.35" />
+        </label>
+        <label class="field">
+          <span>Batch size</span>
+          <input id="batchSize" type="number" min="100" step="100" value="1000" />
+        </label>
+        <label class="field">
+          <span>Display limit</span>
+          <input id="displayLimit" type="number" min="10" step="10" value="100" />
+        </label>
+      </div>
+
+      <div class="panel" id="summary" style="display:none">
+        <div class="panel__title">统计与导出</div>
+        <div class="kv"><span>Total</span><span id="sumTotal">-</span></div>
+        <div class="kv"><span>Processed</span><span id="sumProcessed">-</span></div>
+        <div class="kv"><span>Download</span><a id="download" href="#" target="_blank" rel="noopener">-</a></div>
+        <div id="dist" class="small"></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="searchbar">
+        <input id="query" type="text" placeholder="输入检索内容，例如：左肺磨玻璃结节 伴微浸润腺癌" />
+        <button id="searchBtn">检索</button>
+      </div>
+
+      <div id="status" class="status"></div>
+
+      <div id="progressWrap" class="progress" style="display:none">
+        <div class="progress__row">
+          <div class="progress__bar"><div id="progressBar" class="progress__barInner"></div></div>
+          <div id="progressText" class="progress__text">0%</div>
+        </div>
+      </div>
+
+      <div id="results" class="tableWrap"></div>
+    </main>
+  </div>
+
+  <script src="/static/script.js"></script>
+</body>
+</html>

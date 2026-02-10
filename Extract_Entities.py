@@ -50,7 +50,11 @@ aspect_patterns["foreign_body"]=re.compile(rf'{conf.get("contradiction", "aspect
 exclud = conf.get("contradiction", "exclud")
 #读取知识图谱
 report_kg_df = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph.xlsx')
-title_kg_df = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx')
+title_kg_df={}
+title_kg_df['DR'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='DR')
+title_kg_df['CT'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='CT')
+title_kg_df['MR'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='MR')
+# 读取正常测量值表
 nomalMeasure = pd.read_excel(BASE_DIR / 'config' / 'Normal_measurement.xlsx')
 #读取忽略词典
 ignore_reports_path = BASE_DIR / 'config' / 'ignore_reports.json'
@@ -222,7 +226,8 @@ def build_unified_processor(kg_dataframe: pd.DataFrame):
     return unified_processor
 
 report_processor = build_unified_processor(report_kg_df)
-title_processor = build_unified_processor(title_kg_df)
+
+title_processor = {modality: build_unified_processor(df) for modality, df in title_kg_df.items()}
 # 定义处理每块Dataframe记录的函数
 
 
@@ -460,7 +465,7 @@ def Extract_Keywords(text:str,version:str='报告',modality:str='CT'):
     if version=='报告':
         results = report_processor.extract_keywords(str(text), span_info=True)
     elif version=='标题':
-        results= title_processor.extract_keywords(str(text), span_info=True)
+        results= title_processor[modality].extract_keywords(str(text), span_info=True)
     else:
         raise ValueError("Invalid version specified. Use '报告' or '标题'.")
     
@@ -675,8 +680,13 @@ def text_extrac_process(report_text:str,version:str='报告', modality:str='CT',
         positive：illness的阴性/阳性/中性属性，即是否存在疾病
         measure，percent，volume：从short_sentence中抽取的数值属性，分别代表长度，百分比，体积
     """
-
-    processed_text=preprocess_text(report_text, version, modality=None) # 预处理文本，返回预处理后的句子列表
+    if modality=="DX":
+        modality="DR"
+    if "MR" in modality:
+        modality="MR"
+    if "CT" in modality:
+        modality="CT"
+    processed_text=preprocess_text(report_text, version, modality=modality) # 预处理文本，返回预处理后的句子列表
 
 
     result=[]
@@ -695,7 +705,8 @@ def text_extrac_process(report_text:str,version:str='报告', modality:str='CT',
     result = merge_part(result, True if version=="标题" else False,train_mode) # 合并部位信息
     result=match_short_sentence_batch(result) #匹配原始短句
     result=get_pathology_attribute(result) #获取病理属性
-    save_to_jsonl(result, "output.jsonl")
+    result=[{**index,"text_index":i} for i,index in enumerate(result)]
+    # save_to_jsonl(result, "output.jsonl")
     if train_mode:
         train_result=trans_to_Doccano(result)
         return train_result
@@ -779,8 +790,7 @@ def simple_example(train_mode: bool = False):
     # 示例1：包含强依存关系（应合并）和并列关系（应切分）的复杂长句
     long_sentence_1 = "肝门区可见肿块，压迫胆总管上段，胆囊未见增大，脂肪肝，请结合临床。双肺未见异常密度，支气管通畅。心脏增大，心腔密度减低，主动脉钙化。建议复查。胸廓入口水平见食道软组织结节。"
     long_sentence_1 = """
-与2024/5/7日片比较:\n    右肺下叶条索、斑片状模糊影，较前增多；左肺术后改变，术区见点片状金属致密影，大致同前。双肺见多发实性结节及磨玻璃影，其中左肺上叶舌段（202-154）小结节为本次新见，径约3mm，余大致同前，长径范围约3-6mm，较大者位于右肺中叶外侧段，大小约6mm×3mm。双肺散在条片影，大致同前。气管及主要支气管通畅。双侧肺门及纵隔未见增大淋巴结。冠脉少许钙化，心脏和大血管结构未见异常。双侧胸腔未见积液。
-
+髂静脉
     """
 
     startTime = time.time()

@@ -77,7 +77,7 @@ python report_process.py --input result/reports.jsonl --output result/extracted.
 
 可选字段（若存在则会被保留到输出）：
 
-- `unique_id`：如果已有外部唯一标识，可用此列；否则脚本会自动生成 `unique_id` 列。
+- `unique_id`：数据库中 `reports` 表的主键，采用 `INTEGER PRIMARY KEY AUTOINCREMENT` 自增长生成。
 - `applyTable`：申请单/检查单文本（如果需要，可传入，当前脚本以空字符串占位）。
 
 注意：脚本会在合并后以 `结论` 列做去重（drop_duplicates("结论")），因此请确保 `结论` 字段不丢失重要信息以免误删记录。

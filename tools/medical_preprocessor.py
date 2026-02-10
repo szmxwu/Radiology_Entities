@@ -167,7 +167,7 @@ class ReplacementRules:
                 modality = "DX"
             df = pd.read_excel(excel_path, sheet_name=modality)
             self._parse_rules_dataframe(df)
-            print(f"成功从 '{excel_path.name}' 加载设备类型 '{modality}' 的规则")
+            # print(f"成功从 '{excel_path.name}' 加载设备类型 '{modality}' 的规则")
         except Exception as e:
             # 如果modality sheet不存在或读取失败，回退到sheet 0
             print(f"无法加载设备类型 '{modality}' 的规则: {e}")
