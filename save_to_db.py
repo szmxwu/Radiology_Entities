@@ -333,9 +333,10 @@ def preflight_check() -> None:
     try:
         cur = conn.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='reports';")
-        if cur.fetchone() is None:
+        result = cur.fetchone()
+        if result is None:
             raise RuntimeError("SQLite 中不存在 reports 表")
-
+        print(f"Found reports table: {result}")
         # 校验关键字段（避免跑到一半才报错）
         cur.execute("PRAGMA table_info(reports);")
         cols = {row[1] for row in cur.fetchall()}  # (cid, name, type, notnull, dflt_value, pk)
@@ -343,10 +344,11 @@ def preflight_check() -> None:
         missing = sorted(required - cols)
         if missing:
             raise RuntimeError(f"reports 表缺少字段: {missing}")
+        print(f"{result}表中包含{cols}")
     finally:
         conn.close()
 
 
 if __name__ == "__main__":
     preflight_check()
-    migrate_data()
+    # migrate_data()

@@ -48,8 +48,7 @@ class KeywordProcessor(object):
             self.non_word_boundaries = set(string.digits + string.letters + '_')
         except AttributeError:
             # python 3.x
-            #self.non_word_boundaries = set(string.digits + string.ascii_letters + '_')
-            self.non_word_boundaries=set('_')
+            self.non_word_boundaries = set(string.digits + string.ascii_letters + '_')
         self.keyword_trie_dict = dict()
         self.case_sensitive = case_sensitive
         self._terms_in_trie = 0
@@ -511,6 +510,11 @@ class KeywordProcessor(object):
                             if inner_char in current_dict_continued:
                                 current_dict_continued = current_dict_continued[inner_char]
                             else:
+                                # check if we have a keyword at current position before breaking
+                                if self._keyword in current_dict_continued:
+                                    longest_sequence_found = current_dict_continued[self._keyword]
+                                    sequence_end_pos = idy
+                                    is_longer_seq_found = True
                                 break
                             idy += 1
                         else:
@@ -535,6 +539,10 @@ class KeywordProcessor(object):
                 # we can continue from this char
                 current_dict = current_dict[char]
             else:
+                # if we have a keyword matched, extract it first
+                if self._keyword in current_dict:
+                    sequence_found = current_dict[self._keyword]
+                    keywords_extracted.append((sequence_found, sequence_start_pos, idx))
                 # we reset current_dict
                 current_dict = self.keyword_trie_dict
                 reset_current_dict = True

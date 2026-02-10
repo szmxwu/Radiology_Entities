@@ -12,6 +12,15 @@
 - 方位与属性抽取：从局部上下文推断左右/双侧等方位信息（`tools/Get_Attributes.py`）。
 - 疾病描述抽取：句内分组 + 模式匹配逻辑来获取每个实体对应的病理描述（`get_all_illness_descriptions`）。
 - 后处理：阳性判断、歧义消解与实体合并，最终产出结构化记录（`tools/disambiguation.py`、`tools/entity_merge.py`）。
+- **数据迁移与向量化**：支持将 SQLite 结构化结果迁移至 PostgreSQL，并自动调用 Embedding API 为“结论”字段生成 1024 维向量用于相似度检索（`save_to_db.py`）。
+- **医学影像全文/向量检索系统**：基于 Flask + pgvector 的现代化 Web 界面，支持语义搜索、Rerank 精排、相似度阈值过滤以及百万级结果的后台导出服务。
+
+## 检索系统与导出
+本项目集成了一个高性能的放射学记录检索系统（位于 `radiology_search/`），其核心特性包括：
+- **混合检索**：结合 `pgvector` 的向量余弦相似度检索与 `Rerank` 精排模型（bge-reranker），大幅提升检索准确率。
+- **阈值筛选与大批量导出**：支持设置相似度阈值（1 - cosine_distance），并提供后台异步导出任务。
+- **Keyset 分页**：采用游标分页技术，支持在 5100 万级大数据量下实现平滑的分批拉取与进度展示。
+- **交互式 UI**：实时反馈检索进度、统计分布图表（方位/部位分布）以及分片 Excel 压缩包下载。
 
 ## 设计与流程简介
 整体流程由 `Extract_Entities.text_extrac_process` 或 `Extract_Entities.report_extrac_process` 驱动，主要阶段为：
@@ -24,6 +33,10 @@
 6. 后处理（阳性检测、歧义消解、实体合并）并输出 JSONL
 
 先决条件：已安装 Python 3.8+。推荐在虚拟环境（venv/conda）中运行。
+
+**检索系统额外要求**：
+- **PostgreSQL 15+**：需安装 [pgvector](https://github.com/pgvector/pgvector) 扩展。
+- **AI 模型接口**：需运行兼容 OpenAI 协议的 Embedding (bge-m3) 与 Rerank (bge-reranker-v2-m3) 模型服务。默认地址可在 `radiology_search/config.py` 中修改。
 
 1) 克隆仓库
 
@@ -52,10 +65,26 @@ pip install -r requirements.txt
 # 处理单个文件并输出到 result/
 python report_process.py --input result/reports.jsonl --output result/extracted.jsonl
 
+# 将结果导入数据库并向量化
+# 需先在 PostgreSQL 中创建数据库并安装 pgvector 扩展
+python save_to_db.py
+
+# 启动检索 Web 服务 (默认 5000 端口)
+python app.py
+```
+
 请注意：`report_process.py` 支持并行处理、采样等选项，详细参数可在脚本顶部查看或直接运行 `python report_process.py -h`。
 
+## 文件与模块
 - `Extract_Entities.py`：主抽取逻辑入口（构建处理器、实体抽取、短句重分割、描述抽取与流水线封装）。
 - `report_process.py`：批量处理与脚本化入口，包含多进程/多线程选项与进度展示。
+- `save_to_db.py`：数据迁移工具，连接 SQLite -> PostgreSQL，并调用 Embedding API 实现结论向量化。
+- `app.py`：检索系统 Web 入口（Flask）。
+- `radiology_search/`：检索后端核心逻辑。
+  - `db.py`：PostgreSQL 交互与 pgvector 召回（含 Keyset 分页逻辑）。
+  - `ai_client.py`：Embedding & Rerank 模型客户端。
+  - `search_service.py`：检索逻辑流控。
+  - `export_task.py`：后台异步导出任务管理器。
 - `Entities_to_Doccano.py`：将抽取结果转换为 Doccano 标注格式的工具。
   - `medical_preprocessor.py`：预处理与替换规则
   - `Get_Attributes.py`：方位、属性与疾病描述抽取

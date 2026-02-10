@@ -6,6 +6,7 @@ import os
 from radiology_search import config
 from radiology_search.search_service import SearchService
 from radiology_search.export_task import export_tasks
+from radiology_search.keyword_task import keyword_tasks
 from Extract_Entities import text_extrac_process
 app = Flask(__name__)
 
@@ -60,6 +61,8 @@ def api_search():
     threshold = float(data.get("threshold", config.SIMILARITY_THRESHOLD))
     batch_size = int(data.get("batch_size", config.BATCH_SIZE))
     display_limit = int(data.get("display_limit", config.DISPLAY_LIMIT))
+    require_ground_truth = bool(data.get("require_ground_truth", False))
+    require_evidence_sentences = bool(data.get("require_evidence_sentences", False))
 
     # 二选一：export/threshold 模式强制关闭 rerank
     rerank = (mode == "rerank")
@@ -69,9 +72,17 @@ def api_search():
     orientation = extracted_text[0]['orientation']
     svc = SearchService()
     try:
-        result = svc.search(query=query, orientation=orientation, part=part, rerank=rerank,
-                            similarity_threshold=threshold, batch_size=batch_size,
-                            display_limit=display_limit)
+        result = svc.search(
+            query=query,
+            orientation=orientation,
+            part=part,
+            require_ground_truth=require_ground_truth,
+            require_evidence_sentences=require_evidence_sentences,
+            rerank=rerank,
+            similarity_threshold=threshold,
+            batch_size=batch_size,
+            display_limit=display_limit,
+        )
         return jsonify(result)
     finally:
         svc.close()
@@ -128,6 +139,66 @@ def export_result():
     )
 
 
+@app.route("/api/keywords/start", methods=["POST"])
+def keyword_start():
+    data = request.get_json(force=True, silent=True) or {}
+    threshold = float(data.get("threshold", config.SIMILARITY_THRESHOLD))
+    keywords = data.get("keywords") or []
+    if not isinstance(keywords, list):
+        return jsonify({"error": "keywords 必须为数组"}), 400
+
+    keywords = [str(x).strip() for x in keywords if str(x).strip()]
+    if not keywords:
+        return jsonify({"error": "keywords 不能为空"}), 400
+
+    task_id = keyword_tasks.create_task(keywords=keywords, similarity_threshold=threshold)
+    return jsonify({"task_id": task_id, "status": "queued", "total": len(keywords)})
+
+
+@app.route("/api/keywords/status", methods=["GET"])
+def keyword_status():
+    task_id = (request.args.get("task_id") or "").strip()
+    if not task_id:
+        return jsonify({"error": "task_id 不能为空"}), 400
+    st = keyword_tasks.get_state(task_id)
+    if not st:
+        return jsonify({"error": "task_id 不存在或已过期"}), 404
+    return jsonify(
+        {
+            "task_id": st.task_id,
+            "status": st.status,
+            "error": st.error,
+            "total": st.total,
+            "processed": st.processed,
+            "created_at": st.created_at,
+            "updated_at": st.updated_at,
+        }
+    )
+
+
+@app.route("/api/keywords/result", methods=["GET"])
+def keyword_result():
+    task_id = (request.args.get("task_id") or "").strip()
+    if not task_id:
+        return jsonify({"error": "task_id 不能为空"}), 400
+    st = keyword_tasks.get_state(task_id)
+    if not st:
+        return jsonify({"error": "task_id 不存在或已过期"}), 404
+    if st.status == "error":
+        return jsonify({"task_id": st.task_id, "status": st.status, "error": st.error}), 500
+    if st.status != "done":
+        return jsonify({"task_id": st.task_id, "status": st.status}), 202
+    return jsonify(
+        {
+            "task_id": st.task_id,
+            "status": st.status,
+            "total": st.total,
+            "processed": st.processed,
+            "results": st.results,
+        }
+    )
+
+
 if __name__ == "__main__":
     # 默认 5000
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=6000, debug=False)

@@ -4,10 +4,10 @@ tqdm>=4.40.0
 pydantic>=1.7.0
 requests>=2.22.0
 python-dotenv>=0.15.0
-jsonrepair>=1.0.5
 psycopg2-binary>=2.9.0
 Flask>=2.2.0
 openpyxl>=3.1.0
+python-Levenshtein>=0.20.0
 
 # Optional / development
 pytest>=6.0.0

@@ -151,6 +151,8 @@ class ExportTaskManager:
                                 "partlist": r.get("partlist_first") or "",
                                 "sentence": r.get("sentence") or "",
                                 "ground_truth": r.get("ground_truth") or "",
+                                "evidence_sentences": r.get("evidence_sentences") or "",
+                                "quality_flag": r.get("quality_flag") or "",
                             }
                         )
 
@@ -168,6 +170,8 @@ class ExportTaskManager:
                             "partlist": r.get("partlist_first") or "",
                             "sentence": r.get("sentence") or "",
                             "groundTruth": r.get("ground_truth") or "",
+                            "evidence_sentences": r.get("evidence_sentences") or "",
+                            "quality_flag": r.get("quality_flag") or "",
                         }
                     )
 

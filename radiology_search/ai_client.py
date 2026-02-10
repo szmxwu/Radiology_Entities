@@ -41,7 +41,7 @@ class AIClient:
 
         # 兼容常见 OpenAI-compatible rerank 输出：data=[{index,relevance_score},...]
         scores = [0.0] * len(documents)
-        for item in data.get("data", []):
+        for item in data.get("results", []):
             idx = item.get("index")
             score = item.get("relevance_score")
             if isinstance(idx, int) and 0 <= idx < len(scores):

@@ -12,6 +12,15 @@ This repository provides a Python toolset to extract anatomical entities ("keywo
 -- Laterality and attribute inference: deterministic extraction of laterality (left/right/bilateral), orientation vectors and other localized attributes using rule- and regex-based heuristics (`tools/Get_Attributes.py`).
 -- Pathology description extraction: grouping of tokens by short-sentence context and extraction of imaging findings and qualifiers (e.g., size, density, extent) via pattern-based rules (`get_all_illness_descriptions`).
 -- Post-processing and normalization: negation/uncertainty detection, candidate disambiguation and hierarchical entity merging to produce consolidated findings suitable for analytics and annotation pipelines (`tools/disambiguation.py`, `tools/entity_merge.py`).
+-- **Vectorized Search & Database Migration**: Automated migration of structured results from SQLite to PostgreSQL with integrated 1024-d embedding generation for the "Conclusion" field using local LLM APIs (`save_to_db.py`).
+-- **Radiology Search Dashboard**: A modern Web interface (Flask + pgvector + Rerank) for semantic retrieval, similarity filtering, and large-scale asynchronous data export.
+
+## Search and Export System
+Built for large-scale clinical data analysis, the integrated search system (under `radiology_search/`) features:
+- **Retrieve-then-Rerank**: Combines fast `pgvector` cosine similarity recall with high-accuracy `BGE-Reranker` refined scoring.
+- **Threshold-based Filtering**: Supports similarity thresholding (1 - cosine_distance) to control precision/recall trade-offs.
+- **Asynchronous Background Export**: Handles million-row requests by generating zipped Excel shards in background threads with real-time progress reporting.
+- **Keyset Pagination**: Utilizes efficient cursor-based pagination (distance + ID) to maintain constant performance on 50M+ record datasets.
 
 ## Design and Processing Pipeline
 The extraction workflow is implemented in `Extract_Entities.text_extrac_process` and `Extract_Entities.report_extrac_process`. The pipeline is designed for deterministic, reproducible information extraction from radiology narrative reports and follows these stages:
@@ -26,6 +35,9 @@ The extraction workflow is implemented in `Extract_Entities.text_extrac_process`
 
 ## Prerequisites
 - Python 3.8+ is recommended. Use a virtual environment (venv or conda).
+- **For Search System**:
+    - **PostgreSQL 15+** with the [pgvector](https://github.com/pgvector/pgvector) extension.
+    - **AI Model APIs**: OpenAI-compatible endpoints for Embedding (BGE-M3) and Reranking (BGE-Reranker-v2-M3). Update `radiology_search/config.py` as needed.
 
 ## Quick Start
 
@@ -54,6 +66,13 @@ pip install -r requirements.txt
 ```bash
 # Process a single file and write to result/
 python report_process.py --input result/reports.jsonl --output result/extracted.jsonl
+
+# Migrate findings to PostgreSQL and vectorize
+# Requirement: PostgreSQL instance with 'pgvector' extension enabled
+python save_to_db.py
+
+# Launch the Search Web UI (default: port 5000)
+python app.py
 ```
 
 `report_process.py` supports parallel processing, sampling and other options — run `python report_process.py -h` for details.
@@ -61,7 +80,14 @@ python report_process.py --input result/reports.jsonl --output result/extracted.
 ## Files and Modules (concise reference)
 - `Extract_Entities.py`: core extraction engine — constructs processors, performs lexical matching, short-context segmentation, attribute extraction and observation assembly.
 - `report_process.py`: batch processing CLI — merges input data sources, orchestrates parallel processing, and writes JSONL outputs with progress reporting.
-- `Entities_to_Doccano.py`: exporter to Doccano-compatible annotation format (useful for downstream labeling workflows).
+- `save_to_db.py`: data migration tool (SQLite -> PostgreSQL) with automated 'Conclusion' field vectorization.
+- `app.py`: Flask entry point for the Search dashboard.
+- `radiology_search/`: Backend logic for the vector search system.
+  - `db.py`: PostgreSQL/pgvector interaction with keyset pagination support.
+  - `ai_client.py`: Client for local Embedding and Reranking models (OpenAI-compatible).
+  - `search_service.py`: High-level search orchestration.
+  - `export_task.py`: Background manager for large-scale export jobs.
+- `Entities_to_Doccano.py`: exporter to Doccano-compatible annotation format.
 
 Tools and utility modules (under `tools/`):
 - `medical_preprocessor.py`: clinical text normalization utilities and `ReplacementRules` loader for deterministic synonym/regex replacements.

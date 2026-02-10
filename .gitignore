@@ -192,3 +192,8 @@ output/*
 select*.py
 Medical_insurance.py
 modify_json.py
+offline_packages
+radiology_data
+output
+make_samples.py
+docs

@@ -50,6 +50,20 @@
         </label>
       </div>
 
+      <div class="panel">
+        <div class="panel__title">筛选开关</div>
+        <label class="toggle">
+          <input id="toggleGroundTruth" type="checkbox" />
+          <span class="toggle__ui"></span>
+          <span class="toggle__text">groundTruth 不为空</span>
+        </label>
+        <label class="toggle">
+          <input id="toggleEvidence" type="checkbox" />
+          <span class="toggle__ui"></span>
+          <span class="toggle__text">evidence_sentences 不为空</span>
+        </label>
+      </div>
+
       <div class="panel" id="summary" style="display:none">
         <div class="panel__title">统计与导出</div>
         <div class="kv"><span>Total</span><span id="sumTotal">-</span></div>
@@ -65,6 +79,15 @@
         <button id="searchBtn">检索</button>
       </div>
 
+      <div class="uploadBox">
+        <div class="uploadBox__title">关键词批量统计</div>
+        <div class="uploadBox__row">
+          <input id="keywordFile" type="file" accept=".txt" />
+          <button id="keywordBtn">开始统计</button>
+        </div>
+        <div class="small">txt 文件每行一个关键词；将按相似度阈值统计命中病例数量。</div>
+      </div>
+
       <div id="status" class="status"></div>
 
       <div id="progressWrap" class="progress" style="display:none">
@@ -75,6 +98,8 @@
       </div>
 
       <div id="results" class="tableWrap"></div>
+
+      <div id="keywordResults" class="tableWrap" style="margin-top:14px; display:none"></div>
     </main>
   </div>
 

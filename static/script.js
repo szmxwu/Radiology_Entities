@@ -65,6 +65,8 @@ function renderResults(results){
         <th style="width:200px">部位</th>
         <th>影像表现</th>
         <th style="width:260px">确诊结果</th>
+        <th style="width:260px">Evidence Sentences</th>
+        <th style="width:120px">Quality Flag</th>
       </tr>
     </thead>
   `;
@@ -73,8 +75,12 @@ function renderResults(results){
 
   results.forEach(r => {
     const tr = document.createElement('tr');
-    const gt = (r.ground_truth || '').trim();
-    const gtClass = gt ? 'gtCell' : 'gtCell gtCell--empty';
+  const gt = (r.ground_truth || '').trim();
+  const gtClass = gt ? 'gtCell' : 'gtCell gtCell--empty';
+  const evRaw = r.evidence_sentences;
+  const evText = Array.isArray(evRaw) ? evRaw.join(',') : String(evRaw ?? '');
+  const ev = evText.trim();
+  const evClass = ev ? 'gtCell' : 'gtCell gtCell--empty';
 
     tr.innerHTML = `
       <td class="mono">${escapeHTML(String(r.id ?? ''))}</td>
@@ -84,10 +90,47 @@ function renderResults(results){
       <td>${escapeHTML(String(r.partlist ?? ''))}</td>
       <td class="sentence">${escapeHTML(String(r.sentence ?? ''))}</td>
       <td class="${gtClass}">${escapeHTML(gt)}</td>
+      <td class="${evClass}">${escapeHTML(ev)}</td>
+      <td class="mono">${escapeHTML(String(r.quality_flag ?? ''))}</td>
     `;
     tbody.appendChild(tr);
   });
 
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+}
+
+function renderKeywordResults(rows){
+  const wrap = document.getElementById('keywordResults');
+  if(!wrap) return;
+  wrap.style.display = 'block';
+  wrap.innerHTML = '';
+
+  if(!rows || rows.length === 0){
+    wrap.innerHTML = `<div class="empty">暂无关键词统计结果</div>`;
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'resultTable';
+  table.innerHTML = `
+    <thead>
+      <tr>
+        <th style="width:60%">关键词</th>
+        <th style="width:40%">病例数量</th>
+      </tr>
+    </thead>
+  `;
+
+  const tbody = document.createElement('tbody');
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${escapeHTML(String(r.keyword ?? ''))}</td>
+      <td class="mono">${escapeHTML(String(r.count ?? 0))}</td>
+    `;
+    tbody.appendChild(tr);
+  });
   table.appendChild(tbody);
   wrap.appendChild(table);
 }
@@ -103,6 +146,8 @@ async function doSearch(){
   const threshold = parseFloat(document.getElementById('threshold')?.value ?? '0.35');
   const batch_size = parseInt(document.getElementById('batchSize')?.value ?? '1000', 10);
   const display_limit = parseInt(document.getElementById('displayLimit')?.value ?? '100', 10);
+  const require_ground_truth = Boolean(document.getElementById('toggleGroundTruth')?.checked);
+  const require_evidence_sentences = Boolean(document.getElementById('toggleEvidence')?.checked);
 
   if(!query){
     alert('请输入检索内容');
@@ -118,7 +163,15 @@ async function doSearch(){
   if(summary) summary.style.display = 'none';
 
   try{
-    const data = await postJSON('/api/search', { query, mode, threshold, batch_size, display_limit });
+    const data = await postJSON('/api/search', {
+      query,
+      mode,
+      threshold,
+      batch_size,
+      display_limit,
+      require_ground_truth,
+      require_evidence_sentences
+    });
     const m = data.mode || mode;
 
     if(m === 'export'){
@@ -205,3 +258,56 @@ document.getElementById('searchBtn').addEventListener('click', doSearch);
 document.getElementById('query').addEventListener('keydown', (e)=>{
   if(e.key === 'Enter') doSearch();
 });
+
+async function doKeywordCount(){
+  const fileInput = document.getElementById('keywordFile');
+  const threshold = parseFloat(document.getElementById('threshold')?.value ?? '0.35');
+  if(!fileInput || !fileInput.files || fileInput.files.length === 0){
+    alert('请先选择 txt 文件');
+    return;
+  }
+
+  const file = fileInput.files[0];
+  const text = await file.text();
+  const keywords = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if(keywords.length === 0){
+    alert('文件为空或没有有效关键词');
+    return;
+  }
+
+  setStatusText(`关键词统计任务提交中…`);
+  renderKeywordResults([]);
+  setProgress(true, 0, keywords.length);
+
+  try{
+    const start = await postJSON('/api/keywords/start', { keywords, threshold });
+    const taskId = start.task_id;
+    if(!taskId) throw new Error('后端未返回 task_id');
+
+    for(;;){
+      await sleep(800);
+      const st = await fetch(`/api/keywords/status?task_id=${encodeURIComponent(taskId)}`).then(r=>r.json());
+      if(st.error) throw new Error(st.error);
+      setProgress(true, st.processed ?? 0, st.total ?? keywords.length);
+      setStatusText(`关键词统计中：${st.processed}/${st.total}（task=${taskId}）`);
+
+      if(st.status === 'error'){
+        throw new Error(st.error || '关键词统计失败');
+      }
+      if(st.status === 'done') break;
+    }
+
+    const result = await fetch(`/api/keywords/result?task_id=${encodeURIComponent(taskId)}`).then(r=>r.json());
+    if(result.error) throw new Error(result.error);
+    renderKeywordResults(result.results || []);
+    setStatusText(`关键词统计完成：${result.processed}/${result.total}`);
+  }catch(err){
+    console.error(err);
+    setStatusText(`关键词统计失败：${err.message}`, true);
+    alert(`关键词统计失败：${err.message}`);
+  }finally{
+    setProgress(false);
+  }
+}
+
+document.getElementById('keywordBtn')?.addEventListener('click', doKeywordCount);

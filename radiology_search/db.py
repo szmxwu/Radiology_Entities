@@ -13,6 +13,8 @@ from . import config
 class SearchFilters:
     orientation: str = ""  # 期望值: "左" | "右" | "双" | ""(全部)
     part: str = ""  # 解剖关键词，做正则匹配
+    require_ground_truth: bool = False
+    require_evidence_sentences: bool = False
 
 
 @dataclass
@@ -66,6 +68,12 @@ class PostgresVectorStore:
             where_clauses.append("array_to_string(partlist, '|||') ~ %(part_re)s")
             params["part_re"] = filters.part
 
+        if filters.require_ground_truth:
+            where_clauses.append("groundTruth IS NOT NULL AND groundTruth <> ''")
+
+        if filters.require_evidence_sentences:
+            where_clauses.append("evidence_sentences IS NOT NULL AND cardinality(evidence_sentences) > 0")
+
         # similarity = 1 - distance
         where_clauses.append("(1 - (embedding <=> (%(qvec)s)::vector)) >= %(sim_th)s")
         where_sql = " AND ".join(where_clauses)
@@ -112,6 +120,12 @@ class PostgresVectorStore:
             where_clauses.append("array_to_string(partlist, '|||') ~ %(part_re)s")
             params["part_re"] = filters.part
 
+        if filters.require_ground_truth:
+            where_clauses.append("groundTruth IS NOT NULL AND groundTruth <> ''")
+
+        if filters.require_evidence_sentences:
+            where_clauses.append("evidence_sentences IS NOT NULL AND cardinality(evidence_sentences) > 0")
+
         # 阈值过滤：similarity = 1 - distance
         where_clauses.append("(1 - (embedding <=> (%(qvec)s)::vector)) >= %(sim_th)s")
 
@@ -136,6 +150,8 @@ class PostgresVectorStore:
                 partlist,
                 sentence,
                 groundTruth AS ground_truth,
+                evidence_sentences,
+                quality_flag,
                 (embedding <=> (%(qvec)s)::vector) AS distance,
                 (1 - (embedding <=> (%(qvec)s)::vector)) AS similarity
             FROM {config.PG_TABLE}
@@ -172,7 +188,9 @@ class PostgresVectorStore:
                 orientation,
                 partlist,
                 sentence,
-                groundTruth AS ground_truth
+                groundTruth AS ground_truth,
+                evidence_sentences,
+                quality_flag
             FROM {config.PG_TABLE}
             WHERE id = ANY(%(ids)s)
             ORDER BY id ASC;

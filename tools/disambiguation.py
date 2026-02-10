@@ -13,6 +13,7 @@ from pathlib import Path
 from functools import lru_cache
 import hashlib
 import json
+from pprint import pprint
 
 # 配置文件加载
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -91,9 +92,11 @@ class AmbiguityResolver:
                isinstance(entity['partlist'][0], (tuple, list)):
                 # 存在歧义，进行消解
                 resolved = self._resolve_single_ambiguity(entity, entities_list, i, add_info)
+                self._normalize_axis(resolved)
                 result.append(resolved)
             else:
                 # 无歧义或已经是单一候选，设置anchor为空
+                self._normalize_axis(entity)
                 entity['anchor'] ={"keyword":"", "sentence_start":-1, "sentence_index":-1,"start":-1,"end":-1,"text":"","anchor_type":""}
                 result.append(entity)
         
@@ -138,7 +141,15 @@ class AmbiguityResolver:
         
         # 使用缓存
         result_str = self._resolve_single_ambiguity_cached(entity_hash, context_hash, add_info_hash)
-        return json.loads(result_str)
+        result = json.loads(result_str)
+        self._normalize_axis(result)
+        return result
+
+    def _normalize_axis(self, entity: Dict[str, Any]) -> None:
+        """将实体的 axis 统一规范为 list(元组)。"""
+        axis = entity.get('axis')
+        if isinstance(axis, list):
+            entity['axis'] = [tuple(a) if isinstance(a, (list, tuple)) else a for a in axis]
     
     def _resolve_single_ambiguity_logic(self, ambiguous_entity: Dict[str, Any],
                                        context_entities: List[Dict[str, Any]],
@@ -242,7 +253,7 @@ class AmbiguityResolver:
         for i in range(min(len(partlists), len(axes))):
             candidate = {
                 'partlist': partlists[i],
-                'axis': axes[i],
+                'axis': tuple(axes[i]) if isinstance(axes[i], (list, tuple)) else axes[i],
                 'position': partlists[i][-1] if partlists[i] else '',
                 'index': i
             }
@@ -268,7 +279,7 @@ class AmbiguityResolver:
         
         # 保持嵌套列表格式，但只有一个元素
         result['partlist'] = [candidate['partlist']]
-        result['axis'] = [candidate['axis']]
+        result['axis'] = [tuple(candidate['axis']) if isinstance(candidate['axis'], (list, tuple)) else candidate['axis']]
         result['position'] = candidate['position']
 
         result['anchor'] = anchor # 保持字段一致性
@@ -293,7 +304,7 @@ class AmbiguityResolver:
         if candidates:
             # 保留多个候选
             result['partlist'] = [c['partlist'] for c in candidates]
-            result['axis'] = [c['axis'] for c in candidates]
+            result['axis'] = [tuple(c['axis']) if isinstance(c['axis'], (list, tuple)) else c['axis'] for c in candidates]
             # position取第一个候选的
             result['position'] = candidates[0]['position']
         
@@ -725,9 +736,9 @@ if __name__ == "__main__":
         {
             "keyword": "支气管",
             "axis": [
-                [105.0, 106.0],
-                [105.0, 106.0],
-                [105.0, 106.0]
+                (105.0, 106.0),
+                (105.0, 106.0),
+                (105.0, 106.0)
             ],
             "partlist": [
                 ["胸部", "肺", "肺上叶", "舌段", "支气管"],
@@ -736,16 +747,22 @@ if __name__ == "__main__":
             ],
             "position": "支气管",
             "short_sentence": "支气管通畅",
-            "sentence_index": 1
+            "sentence_index": 1,
+            "sentence_start": 10,
+            "start": 10,
+            "end": 14
         },
 
         {
             "keyword": "肺上叶",
-            "axis": [[105.0, 106.0]],
+            "axis": [(105.0, 106.0)],
             "partlist": [["胸部", "肺","肺上叶"]],
             "position": "肺",
             "short_sentence": "双肺上叶未见异常密度",
-            "sentence_index": 1
+            "sentence_index": 1,
+            "sentence_start": 10,
+            "start": 10,
+            "end": 14
         }
 
 
@@ -754,19 +771,25 @@ if __name__ == "__main__":
     # 模拟检查部位信息
     add_info = [{
             "keyword": "胸部",
-            "axis": [[105.0, 106.0]],
+            "axis": [(105.0, 106.0)],
             "partlist": [["胸部"]],
             "position": "胸部",
             "short_sentence": "胸部CT平扫",
-            "sentence_index": 0
+            "sentence_index": 0,
+            "sentence_start": 0,
+            "start": 0,
+            "end": 14
         },
         {
             "keyword": "膝关节",
-            "axis": [[105.0, 106.0]],
+            "axis": [(105.0, 106.0)],
             "partlist": [["胸部"]],
             "position": "胸部",
             "short_sentence": "胸部CT平扫",
-            "sentence_index": 0
+            "sentence_index": 0,
+            "sentence_start": 0,
+            "start": 0,
+            "end": 14
         }
         
         ]  # 胸部检查
@@ -781,7 +804,7 @@ if __name__ == "__main__":
     
     print("\n消歧后：")
     print(f"支气管候选数：{len(result[0]['partlist'])}")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    pprint(result, width=120)
     
     # 打印缓存信息
     print("\n缓存统计：")

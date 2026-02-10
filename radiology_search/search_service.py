@@ -30,6 +30,8 @@ class SearchService:
         query: str,
         orientation: str = "",
         part: str = "",
+        require_ground_truth: bool = False,
+        require_evidence_sentences: bool = False,
         rerank: bool = True,
         similarity_threshold: float = config.SIMILARITY_THRESHOLD,
         batch_size: int = config.BATCH_SIZE,
@@ -38,7 +40,12 @@ class SearchService:
         # 1) embed query
         qvec = self.ai.embed_query(query)
 
-        filters = SearchFilters(orientation=orientation, part=part)
+        filters = SearchFilters(
+            orientation=orientation,
+            part=part,
+            require_ground_truth=require_ground_truth,
+            require_evidence_sentences=require_evidence_sentences,
+        )
 
         # 模式约束：阈值筛选/全量导出时强制关闭 rerank
         if not rerank:
@@ -73,6 +80,8 @@ class SearchService:
                 "partlist": row.get("partlist_first") or "",
                 "sentence": row.get("sentence") or "",
                 "ground_truth": row.get("ground_truth") or "",
+                "evidence_sentences": row.get("evidence_sentences") or "",
+                "quality_flag": row.get("quality_flag") or "",
                 "score": float(scores[i]) if i < len(scores) else 0.0,
             }
             merged.append(item)

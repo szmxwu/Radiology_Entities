@@ -51,9 +51,17 @@ exclud = conf.get("contradiction", "exclud")
 #读取知识图谱
 report_kg_df = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph.xlsx')
 title_kg_df={}
-title_kg_df['DR'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='DR')
-title_kg_df['CT'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='CT')
-title_kg_df['MR'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='MR')
+# title_kg_df['DR'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='DR')
+# title_kg_df['CT'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='CT')
+# title_kg_df['MR'] = pd.read_excel(BASE_DIR / 'config' / 'knowledgegraph_title.xlsx',sheet_name='MR')
+# 遍历标题知识图谱的所有sheet，自动填充title_kg_df
+title_kg_path = BASE_DIR / 'config' / 'knowledgegraph_title.xlsx'
+title_kg_book = pd.ExcelFile(title_kg_path)
+title_kg_df.update(
+    {sheet_name: pd.read_excel(title_kg_path, sheet_name=sheet_name) for sheet_name in title_kg_book.sheet_names}
+)
+
+
 # 读取正常测量值表
 nomalMeasure = pd.read_excel(BASE_DIR / 'config' / 'Normal_measurement.xlsx')
 #读取忽略词典
@@ -790,11 +798,11 @@ def simple_example(train_mode: bool = False):
     # 示例1：包含强依存关系（应合并）和并列关系（应切分）的复杂长句
     long_sentence_1 = "肝门区可见肿块，压迫胆总管上段，胆囊未见增大，脂肪肝，请结合临床。双肺未见异常密度，支气管通畅。心脏增大，心腔密度减低，主动脉钙化。建议复查。胸廓入口水平见食道软组织结节。"
     long_sentence_1 = """
-髂静脉
+泌尿系水成像
     """
 
     startTime = time.time()
-    result = text_extrac_process(report_text=long_sentence_1,train_mode=train_mode)
+    result = text_extrac_process(report_text=long_sentence_1,version="标题",modality="MR",train_mode=train_mode)
     
     print("--- 示例 1 ---")
     print(f"输入长句: {long_sentence_1},耗时{time.time()-startTime:.2f}秒")
@@ -805,11 +813,12 @@ def simple_example(train_mode: bool = False):
         save_to_jsonl(result, "output.jsonl")
 
 if __name__ == '__main__':
-    simple_example(False)
+    # simple_example(False)
     # result_df=process_corpus_excel_files()
     # # 将结果保存到Excel文件
     # output_file = BASE_DIR / 'processed_copus' / 'processed_report_data'
     # (result_df[:int(len(result_df)/2)]).to_excel(str(output_file) + "1.xlsx", index=False)
     # (result_df[int(len(result_df)/2):]).to_excel(str(output_file) + "2.xlsx", index=False)
-
+    test=text_extrac_process("腰背部筋膜炎。",modality="MR")
+    print(test)
 
